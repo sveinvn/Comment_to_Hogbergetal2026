@@ -1,0 +1,80 @@
+#CODE FOR THE PAPER SVEIN VATSVÅG NIELSEN "PREHISTORIC DEMOGRAPHIC TRANSITIONS IN MALMÖ: A COMMENT TO HÖGBERG ET. AL."
+
+library(rcarbon)
+library(tidyverse)
+library(readr)
+library(dplyr)
+library(readxl)
+library(sp)
+library(sf)
+library(devtools)
+
+#Import two datasets:
+#hogberg1 = The dataset containing all dates from pits and houses
+hogberg1 <- read_excel("C:/Users/Hogberg1.xlsx")
+#hogberg2 = The dataset containing all dates and a unique site ID added to each site, in order to apply binning
+hogberg2 <- read_excel("C:/Users/Hogberg2.xlsx")
+
+#CALIBRATION, BINNING, SPD of all dates
+#Calibrate
+cal=calibrate(x=hogberg2$BP, errors=hogberg2$SD, normalized=FALSE, calCurves='intcal20')
+#Binning
+bins <- binPrep(hogberg2$Site_ID, hogberg2$BP, h=100)
+#SPD
+spd <-spd(x=cal, bins=bins, spdnormalised=FALSE, timeRange=c(8000,2000))
+plot(spd, calendar = "BCAD")
+plot(spd, calendar="BCAD", runm=200, add = TRUE, type = "simple", col = "darkgoldenrod", lwd=3, lty=2)
+plot(spd, calendar="BCAD", runm=500, add = TRUE, type = "simple", col = "blue", lwd=2.5, lty=2)
+legend("topleft", legend = c("Högberg dataset SPD", "(200 y running mean)", "(500 y running mean)"), col=c("grey", "darkgoldenrod", "blue"), lwd=2)
+
+#ModelTest custom model, With logistic simulation
+#Start values should be adjusted depending on the observed SPD
+logFit <- nls(PrDens~SSlogis(calBP, Asym, xmid, scale),data=spd$grid,control=nls.control(maxiter=200),start=list(Asym=0.2,xmid=5000,scale=-100))
+#Generate a data frame containing the fitted values
+logFitDens=data.frame(calBP=spd$grid$calBP, PrDens=SSlogis(input=spd$grid$calBP, Asym=coefficients(logFit)[1], xmid=coefficients(logFit)[2], scal=coefficients(logFit)[3]))
+#Use the modelTest function (returning the raw simulation output - see below)
+LogNull <- modelTest(cal, errors=hogberg2$SD, bins=bins, nsim=10000, runm=50, timeRange=c(8000,2000), method = c("calsample"), model="custom", predgrid=logFitDens, raw=TRUE)
+#Plot the mcspd
+plot(LogNull, calendar="BCAD", xlim = c(-6000,-0), ylim = c(0, 0.5))
+legend("topleft", legend = c("MCSPD test (logistic fit)"), col=c("grey"), lwd=2)
+#Generate summary statistics for MCSPD (see results below)
+summary(LogNull)
+
+#Smaller plots from mcspd
+plot(LogNull, calendar="BCAD", xlim = c(-4400,-2800), ylim = c(0, 0.5))
+legend("topleft", legend = c("A: Neolithic demographic transition"), col=c("grey"), lwd=2)
+plot(LogNull, calendar="BCAD", xlim = c(-3000,-1000), ylim = c(0, 0.5))
+legend("topleft", legend = c("B: Late Neolithic transition"), col=c("grey"), lwd=2)
+
+#STACKING
+#Calibrate
+cal2 = calibrate(x=hogberg1$BP, errors=hogberg1$SD, normalized=FALSE, calCurves='intcal20')
+#Create SPD
+spd2 <-spd(x=cal2, spdnormalised=FALSE, timeRange=c(8000,2000))
+#Stack
+Stack.type <- stackspd(x=cal2, group=hogberg1$Type,timeRange=c(8000,2000), runm=50, verbos=FALSE)
+plot(Stack.type, calendar='BCAD', type='lines')
+plot(Stack.type, calendar='BCAD', type='stacked')
+plot(Stack.type, calendar='BCAD', type='multipanel', xlim=c(-6000,0))
+
+#Summary statistics, do not run these lines in R
+Number of radiocarbon dates: 1025
+Number of bins: 616
+
+Statistical Significance computed using 10000 simulations. 
+Global p-value: 1e-04.
+
+Signficant positive local deviations at:
+8000~6288 BP 
+5728~5466 BP 
+2876~2734 BP 
+
+Significant negative local deviations at:
+6183~5996 BP 
+5282~4883 BP 
+4798~4770 BP 
+4698~4679 BP 
+4672~4664 BP 
+4661~4659 BP 
+4649~4601 BP 
+3665~3484 BP 
